@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Image Editor with Resizable Text</title>
+  <title>Advanced Image Editor</title>
   <style>
     body {
       background: #222;
@@ -13,7 +13,7 @@
     canvas {
       background: #333;
       margin-top: 1rem;
-      cursor: move;
+      cursor: default;
     }
     .controls {
       margin: 1rem;
@@ -25,6 +25,10 @@
     input[type="range"] {
       width: 150px;
     }
+    .number-box {
+      width: 60px;
+      text-align: center;
+    }
   </style>
 </head>
 <body>
@@ -34,10 +38,14 @@
     <input type="color" id="colorPicker" value="#ffffff">
     <input type="text" id="textInput" placeholder="Enter text...">
     <button id="addTextBtn">Add Text</button>
+
     <label>
       Size:
       <input type="range" id="textSizeSlider" min="10" max="200" value="40">
+      <input type="number" id="textSizeNumber" class="number-box" min="10" max="200" value="40">
     </label>
+
+    <button id="deleteTextBtn">Delete Selected</button>
     <button id="saveBtn">Save Image</button>
   </div>
 
@@ -48,9 +56,30 @@
     const ctx = canvas.getContext('2d');
 
     let image = null;
-    let textObj = null;
+    let texts = [];         // Multiple text objects
+    let selectedText = null;
     let dragging = false;
     let offsetX, offsetY;
+
+    const slider = document.getElementById('textSizeSlider');
+    const numberBox = document.getElementById('textSizeNumber');
+
+    // Synchronize slider and number box
+    slider.addEventListener('input', () => {
+      numberBox.value = slider.value;
+      if (selectedText) {
+        selectedText.size = parseInt(slider.value);
+        draw();
+      }
+    });
+
+    numberBox.addEventListener('input', () => {
+      slider.value = numberBox.value;
+      if (selectedText) {
+        selectedText.size = parseInt(numberBox.value);
+        draw();
+      }
+    });
 
     // Load Image
     document.getElementById('imageInput').addEventListener('change', e => {
@@ -73,8 +102,10 @@
         const font = new FontFace(fontName, fontData);
         await font.load();
         document.fonts.add(font);
-        if (textObj) textObj.fontName = fontName;
-        draw();
+        if (selectedText) {
+          selectedText.fontName = fontName;
+          draw();
+        }
       }
     });
 
@@ -82,8 +113,8 @@
     document.getElementById('addTextBtn').addEventListener('click', () => {
       const text = document.getElementById('textInput').value;
       const color = document.getElementById('colorPicker').value;
-      const size = parseInt(document.getElementById('textSizeSlider').value);
-      textObj = {
+      const size = parseInt(slider.value);
+      const newText = {
         x: 100,
         y: 100,
         text,
@@ -91,50 +122,47 @@
         size,
         fontName: 'sans-serif'
       };
+      texts.push(newText);
+      selectedText = newText;
       draw();
     });
 
-    // Resize Text
-    document.getElementById('textSizeSlider').addEventListener('input', e => {
-      if (textObj) {
-        textObj.size = parseInt(e.target.value);
+    // Delete selected text
+    document.getElementById('deleteTextBtn').addEventListener('click', () => {
+      if (selectedText) {
+        texts = texts.filter(t => t !== selectedText);
+        selectedText = null;
         draw();
       }
     });
 
-    // Save Image
-    document.getElementById('saveBtn').addEventListener('click', () => {
-      const link = document.createElement('a');
-      link.download = 'edited-image.png';
-      link.href = canvas.toDataURL();
-      link.click();
-    });
-
-    // Drag Text
+    // Canvas mouse down (select or start dragging)
     canvas.addEventListener('mousedown', e => {
-      if (textObj) {
-        const rect = canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-
-        ctx.font = `${textObj.size}px '${textObj.fontName}'`;
-        const width = ctx.measureText(textObj.text).width;
-        const height = textObj.size;
-
-        if (x >= textObj.x && x <= textObj.x + width &&
-            y <= textObj.y && y >= textObj.y - height) {
-          dragging = true;
-          offsetX = x - textObj.x;
-          offsetY = y - textObj.y;
-        }
+      const rect = canvas.getBoundingClientRect();
+      const mouseX = e.clientX - rect.left;
+      const mouseY = e.clientY - rect.top;
+      selectedText = getTextAtPosition(mouseX, mouseY);
+      if (selectedText) {
+        const textWidth = ctx.measureText(selectedText.text).width;
+        const textHeight = selectedText.size;
+        dragging = true;
+        offsetX = mouseX - selectedText.x;
+        offsetY = mouseY - selectedText.y;
+        slider.value = selectedText.size;
+        numberBox.value = selectedText.size;
+        document.getElementById('colorPicker').value = selectedText.color;
+      } else {
+        dragging = false;
       }
+      draw();
     });
 
+    // Drag text
     canvas.addEventListener('mousemove', e => {
-      if (dragging && textObj) {
+      if (dragging && selectedText) {
         const rect = canvas.getBoundingClientRect();
-        textObj.x = e.clientX - rect.left - offsetX;
-        textObj.y = e.clientY - rect.top - offsetY;
+        selectedText.x = e.clientX - rect.left - offsetX;
+        selectedText.y = e.clientY - rect.top - offsetY;
         draw();
       }
     });
@@ -142,15 +170,47 @@
     canvas.addEventListener('mouseup', () => dragging = false);
     canvas.addEventListener('mouseleave', () => dragging = false);
 
+    // Update text color
+    document.getElementById('colorPicker').addEventListener('input', e => {
+      if (selectedText) {
+        selectedText.color = e.target.value;
+        draw();
+      }
+    });
+
+    // Helper: find clicked text
+    function getTextAtPosition(x, y) {
+      for (let i = texts.length - 1; i >= 0; i--) {
+        const t = texts[i];
+        ctx.font = `${t.size}px '${t.fontName}'`;
+        const width = ctx.measureText(t.text).width;
+        const height = t.size;
+        if (x >= t.x && x <= t.x + width && y <= t.y && y >= t.y - height) {
+          return t;
+        }
+      }
+      return null;
+    }
+
     // Draw everything
     function draw() {
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       if (image) ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-      if (textObj) {
-        ctx.font = `${textObj.size}px '${textObj.fontName}'`;
-        ctx.fillStyle = textObj.color;
-        ctx.fillText(textObj.text, textObj.x, textObj.y);
-      }
+
+      texts.forEach(t => {
+        ctx.font = `${t.size}px '${t.fontName}'`;
+        ctx.fillStyle = t.color;
+        ctx.fillText(t.text, t.x, t.y);
+
+        // Draw selection box
+        if (t === selectedText) {
+          const width = ctx.measureText(t.text).width;
+          const height = t.size;
+          ctx.strokeStyle = '#00ffff';
+          ctx.lineWidth = 2;
+          ctx.strokeRect(t.x, t.y - height, width, height);
+        }
+      });
     }
   </script>
 </body>
