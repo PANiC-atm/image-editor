@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Advanced Image Editor</title>
+  <title>Image Editor (With Font Fix)</title>
   <style>
     body {
       background: #222;
@@ -56,7 +56,7 @@
     const ctx = canvas.getContext('2d');
 
     let image = null;
-    let texts = [];         // Multiple text objects
+    let texts = [];         // multiple text objects
     let selectedText = null;
     let dragging = false;
     let offsetX, offsetY;
@@ -64,7 +64,7 @@
     const slider = document.getElementById('textSizeSlider');
     const numberBox = document.getElementById('textSizeNumber');
 
-    // Synchronize slider and number box
+    // Keep slider & number synced
     slider.addEventListener('input', () => {
       numberBox.value = slider.value;
       if (selectedText) {
@@ -81,7 +81,7 @@
       }
     });
 
-    // Load Image
+    // Load image
     document.getElementById('imageInput').addEventListener('change', e => {
       const file = e.target.files[0];
       const reader = new FileReader();
@@ -93,25 +93,34 @@
       reader.readAsDataURL(file);
     });
 
-    // Load Font
+    // Load custom font
     document.getElementById('fontInput').addEventListener('change', async e => {
       const file = e.target.files[0];
       if (file) {
-        const fontName = file.name.replace(/\..+$/, '');
-        const fontData = await file.arrayBuffer();
-        const font = new FontFace(fontName, fontData);
-        await font.load();
-        document.fonts.add(font);
-        if (selectedText) {
-          selectedText.fontName = fontName;
-          draw();
+        try {
+          const fontData = await file.arrayBuffer();
+          // Use a consistent font name to avoid conflicts
+          const font = new FontFace('CustomFont', fontData);
+          await font.load();
+          document.fonts.add(font);
+          await document.fonts.ready; // make sure it's fully loaded
+
+          if (selectedText) {
+            selectedText.fontName = 'CustomFont';
+            draw();
+          } else {
+            alert('Font loaded. Select or add a text box to apply it.');
+          }
+        } catch (err) {
+          console.error('Font load failed:', err);
+          alert('Could not load font file.');
         }
       }
     });
 
-    // Add Text
+    // Add new text box
     document.getElementById('addTextBtn').addEventListener('click', () => {
-      const text = document.getElementById('textInput').value;
+      const text = document.getElementById('textInput').value || 'New Text';
       const color = document.getElementById('colorPicker').value;
       const size = parseInt(slider.value);
       const newText = {
@@ -136,18 +145,20 @@
       }
     });
 
-    // Canvas mouse down (select or start dragging)
+    // Select / drag text
     canvas.addEventListener('mousedown', e => {
       const rect = canvas.getBoundingClientRect();
       const mouseX = e.clientX - rect.left;
       const mouseY = e.clientY - rect.top;
       selectedText = getTextAtPosition(mouseX, mouseY);
       if (selectedText) {
-        const textWidth = ctx.measureText(selectedText.text).width;
-        const textHeight = selectedText.size;
+        ctx.font = `${selectedText.size}px '${selectedText.fontName}'`;
+        const width = ctx.measureText(selectedText.text).width;
+        const height = selectedText.size;
         dragging = true;
         offsetX = mouseX - selectedText.x;
         offsetY = mouseY - selectedText.y;
+
         slider.value = selectedText.size;
         numberBox.value = selectedText.size;
         document.getElementById('colorPicker').value = selectedText.color;
@@ -157,7 +168,6 @@
       draw();
     });
 
-    // Drag text
     canvas.addEventListener('mousemove', e => {
       if (dragging && selectedText) {
         const rect = canvas.getBoundingClientRect();
@@ -170,7 +180,7 @@
     canvas.addEventListener('mouseup', () => dragging = false);
     canvas.addEventListener('mouseleave', () => dragging = false);
 
-    // Update text color
+    // Color picker change
     document.getElementById('colorPicker').addEventListener('input', e => {
       if (selectedText) {
         selectedText.color = e.target.value;
@@ -178,7 +188,15 @@
       }
     });
 
-    // Helper: find clicked text
+    // Save as image
+    document.getElementById('saveBtn').addEventListener('click', () => {
+      const link = document.createElement('a');
+      link.download = 'edited-image.png';
+      link.href = canvas.toDataURL();
+      link.click();
+    });
+
+    // Helper: detect which text was clicked
     function getTextAtPosition(x, y) {
       for (let i = texts.length - 1; i >= 0; i--) {
         const t = texts[i];
@@ -202,7 +220,6 @@
         ctx.fillStyle = t.color;
         ctx.fillText(t.text, t.x, t.y);
 
-        // Draw selection box
         if (t === selectedText) {
           const width = ctx.measureText(t.text).width;
           const height = t.size;
