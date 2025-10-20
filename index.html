@@ -2,233 +2,199 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <title>Image Editor (With Font Fix)</title>
+  <title>Image Editor with Text & Font Upload</title>
   <style>
     body {
-      background: #222;
-      color: #fff;
+      background: #111;
+      color: white;
       font-family: sans-serif;
       text-align: center;
     }
     canvas {
-      background: #333;
-      margin-top: 1rem;
-      cursor: default;
+      background: #222;
+      border: 2px solid #555;
+      margin-top: 10px;
+      cursor: move;
     }
     .controls {
-      margin: 1rem;
       display: flex;
-      justify-content: center;
       flex-wrap: wrap;
-      gap: 0.5rem;
+      justify-content: center;
+      gap: 10px;
+      margin-top: 10px;
     }
-    input[type="range"] {
-      width: 150px;
-    }
-    .number-box {
-      width: 60px;
-      text-align: center;
+    input[type="color"], input[type="file"], input[type="range"] {
+      cursor: pointer;
     }
   </style>
 </head>
 <body>
+  <h2>🖼️ Simple Image Editor</h2>
+  
   <div class="controls">
-    <input type="file" id="imageInput" accept="image/*">
-    <input type="file" id="fontInput" accept=".ttf,.otf,.woff,.woff2">
+    <input type="file" id="imageUpload" accept="image/*">
+    <input type="file" id="fontUpload" accept=".ttf,.otf">
     <input type="color" id="colorPicker" value="#ffffff">
-    <input type="text" id="textInput" placeholder="Enter text...">
-    <button id="addTextBtn">Add Text</button>
-
-    <label>
-      Size:
-      <input type="range" id="textSizeSlider" min="10" max="200" value="40">
-      <input type="number" id="textSizeNumber" class="number-box" min="10" max="200" value="40">
-    </label>
-
-    <button id="deleteTextBtn">Delete Selected</button>
-    <button id="saveBtn">Save Image</button>
+    <input type="range" id="fontSize" min="10" max="150" value="40">
+    <span id="fontSizeValue">40</span>px
+    <button id="addText">Add Text</button>
+    <button id="download">Download</button>
   </div>
-
-  <canvas id="editorCanvas" width="800" height="600"></canvas>
+  
+  <canvas id="canvas" width="900" height="600"></canvas>
 
   <script>
-    const canvas = document.getElementById('editorCanvas');
-    const ctx = canvas.getContext('2d');
+  const canvas = document.getElementById("canvas");
+  const ctx = canvas.getContext("2d");
+  const colorPicker = document.getElementById("colorPicker");
+  const fontSize = document.getElementById("fontSize");
+  const fontSizeValue = document.getElementById("fontSizeValue");
 
-    let image = null;
-    let texts = [];         // multiple text objects
-    let selectedText = null;
-    let dragging = false;
-    let offsetX, offsetY;
+  let image = null;
+  let texts = [];
+  let selectedText = null;
+  let dragging = false;
+  let offsetX = 0;
+  let offsetY = 0;
 
-    const slider = document.getElementById('textSizeSlider');
-    const numberBox = document.getElementById('textSizeNumber');
+  class TextBox {
+    constructor(text, x, y) {
+      this.text = text;
+      this.x = x;
+      this.y = y;
+      this.size = 40;
+      this.color = "#ffffff";
+      this.fontName = "sans-serif";
+    }
+  }
 
-    // Keep slider & number synced
-    slider.addEventListener('input', () => {
-      numberBox.value = slider.value;
-      if (selectedText) {
-        selectedText.size = parseInt(slider.value);
-        draw();
-      }
-    });
+  function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    if (image) ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    for (const t of texts) {
+      ctx.font = `${t.size}px "${t.fontName}"`;
+      ctx.fillStyle = t.color;
+      ctx.fillText(t.text, t.x, t.y);
+    }
+    if (selectedText) {
+      const metrics = ctx.measureText(selectedText.text);
+      ctx.strokeStyle = "cyan";
+      ctx.lineWidth = 2;
+      ctx.strokeRect(selectedText.x, selectedText.y - selectedText.size, metrics.width, selectedText.size * 1.2);
+    }
+  }
 
-    numberBox.addEventListener('input', () => {
-      slider.value = numberBox.value;
-      if (selectedText) {
-        selectedText.size = parseInt(numberBox.value);
-        draw();
-      }
-    });
-
-    // Load image
-    document.getElementById('imageInput').addEventListener('change', e => {
-      const file = e.target.files[0];
-      const reader = new FileReader();
-      reader.onload = ev => {
-        image = new Image();
-        image.onload = draw;
-        image.src = ev.target.result;
-      };
-      reader.readAsDataURL(file);
-    });
-
-    // Load custom font
-    document.getElementById('fontInput').addEventListener('change', async e => {
-      const file = e.target.files[0];
-      if (file) {
-        try {
-          const fontData = await file.arrayBuffer();
-          // Use a consistent font name to avoid conflicts
-          const font = new FontFace('CustomFont', fontData);
-          await font.load();
-          document.fonts.add(font);
-          await document.fonts.ready; // make sure it's fully loaded
-
-          if (selectedText) {
-            selectedText.fontName = 'CustomFont';
-            draw();
-          } else {
-            alert('Font loaded. Select or add a text box to apply it.');
-          }
-        } catch (err) {
-          console.error('Font load failed:', err);
-          alert('Could not load font file.');
-        }
-      }
-    });
-
-    // Add new text box
-    document.getElementById('addTextBtn').addEventListener('click', () => {
-      const text = document.getElementById('textInput').value || 'New Text';
-      const color = document.getElementById('colorPicker').value;
-      const size = parseInt(slider.value);
-      const newText = {
-        x: 100,
-        y: 100,
-        text,
-        color,
-        size,
-        fontName: 'sans-serif'
-      };
-      texts.push(newText);
-      selectedText = newText;
+  // Upload image
+  document.getElementById("imageUpload").addEventListener("change", (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const img = new Image();
+    img.onload = () => {
+      image = img;
       draw();
-    });
+    };
+    img.src = URL.createObjectURL(file);
+  });
 
-    // Delete selected text
-    document.getElementById('deleteTextBtn').addEventListener('click', () => {
+  // Add text
+  document.getElementById("addText").addEventListener("click", () => {
+    const t = new TextBox("Double-click to edit", 100, 100);
+    texts.push(t);
+    selectedText = t;
+    draw();
+  });
+
+  // Text color
+  colorPicker.addEventListener("input", () => {
+    if (selectedText) {
+      selectedText.color = colorPicker.value;
+      draw();
+    }
+  });
+
+  // Font size
+  fontSize.addEventListener("input", () => {
+    fontSizeValue.textContent = fontSize.value;
+    if (selectedText) {
+      selectedText.size = parseInt(fontSize.value);
+      draw();
+    }
+  });
+
+  // Font upload (WORKING FIXED VERSION)
+  document.getElementById("fontUpload").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const fontName = "CustomFont_" + Date.now();
+    const fontData = await file.arrayBuffer();
+    const font = new FontFace(fontName, fontData);
+
+    try {
+      await font.load();
+      document.fonts.add(font);
+      await document.fonts.ready;
       if (selectedText) {
-        texts = texts.filter(t => t !== selectedText);
-        selectedText = null;
+        selectedText.fontName = fontName;
         draw();
       }
-    });
+      console.log("✅ Font loaded:", fontName);
+    } catch (err) {
+      console.error("❌ Font failed to load:", err);
+    }
+  });
 
-    // Select / drag text
-    canvas.addEventListener('mousedown', e => {
-      const rect = canvas.getBoundingClientRect();
-      const mouseX = e.clientX - rect.left;
-      const mouseY = e.clientY - rect.top;
-      selectedText = getTextAtPosition(mouseX, mouseY);
-      if (selectedText) {
-        ctx.font = `${selectedText.size}px '${selectedText.fontName}'`;
-        const width = ctx.measureText(selectedText.text).width;
-        const height = selectedText.size;
+  // Select and move text
+  canvas.addEventListener("mousedown", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+    selectedText = null;
+    for (let i = texts.length - 1; i >= 0; i--) {
+      const t = texts[i];
+      ctx.font = `${t.size}px "${t.fontName}"`;
+      const width = ctx.measureText(t.text).width;
+      const height = t.size;
+      if (mouseX >= t.x && mouseX <= t.x + width && mouseY >= t.y - height && mouseY <= t.y) {
+        selectedText = t;
+        offsetX = mouseX - t.x;
+        offsetY = mouseY - t.y;
         dragging = true;
-        offsetX = mouseX - selectedText.x;
-        offsetY = mouseY - selectedText.y;
-
-        slider.value = selectedText.size;
-        numberBox.value = selectedText.size;
-        document.getElementById('colorPicker').value = selectedText.color;
-      } else {
-        dragging = false;
+        break;
       }
+    }
+    draw();
+  });
+
+  canvas.addEventListener("mousemove", (e) => {
+    if (dragging && selectedText) {
+      const rect = canvas.getBoundingClientRect();
+      selectedText.x = e.clientX - rect.left - offsetX;
+      selectedText.y = e.clientY - rect.top - offsetY;
       draw();
-    });
+    }
+  });
 
-    canvas.addEventListener('mousemove', e => {
-      if (dragging && selectedText) {
-        const rect = canvas.getBoundingClientRect();
-        selectedText.x = e.clientX - rect.left - offsetX;
-        selectedText.y = e.clientY - rect.top - offsetY;
+  canvas.addEventListener("mouseup", () => (dragging = false));
+  canvas.addEventListener("dblclick", () => {
+    if (selectedText) {
+      const newText = prompt("Edit text:", selectedText.text);
+      if (newText !== null) {
+        selectedText.text = newText;
         draw();
       }
-    });
-
-    canvas.addEventListener('mouseup', () => dragging = false);
-    canvas.addEventListener('mouseleave', () => dragging = false);
-
-    // Color picker change
-    document.getElementById('colorPicker').addEventListener('input', e => {
-      if (selectedText) {
-        selectedText.color = e.target.value;
-        draw();
-      }
-    });
-
-    // Save as image
-    document.getElementById('saveBtn').addEventListener('click', () => {
-      const link = document.createElement('a');
-      link.download = 'edited-image.png';
-      link.href = canvas.toDataURL();
-      link.click();
-    });
-
-    // Helper: detect which text was clicked
-    function getTextAtPosition(x, y) {
-      for (let i = texts.length - 1; i >= 0; i--) {
-        const t = texts[i];
-        ctx.font = `${t.size}px '${t.fontName}'`;
-        const width = ctx.measureText(t.text).width;
-        const height = t.size;
-        if (x >= t.x && x <= t.x + width && y <= t.y && y >= t.y - height) {
-          return t;
-        }
-      }
-      return null;
     }
+  });
 
-    // Draw everything
-    function draw() {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (image) ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  // Download result
+  document.getElementById("download").addEventListener("click", () => {
+    const link = document.createElement("a");
+    link.download = "edited-image.png";
+    link.href = canvas.toDataURL();
+    link.click();
+  });
 
-      texts.forEach(t => {
-        ctx.font = `${t.size}px '${t.fontName}'`;
-        ctx.fillStyle = t.color;
-        ctx.fillText(t.text, t.x, t.y);
-
-        if (t === selectedText) {
-          const width = ctx.measureText(t.text).width;
-          const height = t.size;
-          ctx.strokeStyle = '#00ffff';
-          ctx.lineWidth = 2;
-          ctx.strokeRect(t.x, t.y - height, width, height);
-        }
-      });
-    }
+  draw();
   </script>
 </body>
 </html>
